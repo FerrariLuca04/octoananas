@@ -1,5 +1,7 @@
 # API completa (versione 0.1)
 
+**Come usare questa pagina.** Questo è un riferimento tecnico delle funzioni pubbliche; per chi inizia è consigliato partire dalla [Guida rapida](guida-rapida.md) e dai [Concetti fondamentali](concetti.md). Per ciascuna funzione, le parentesi della firma mostrano gli argomenti obbligatori e i valori di default. Per spiegazioni estese dei parametri, con esempi e risultati attesi, consulta [Lettura ROOT](lettura-root.md), [Tagli](tagli.md), [Grafici](grafici.md), [Analisi fisica](analisi.md), [Pipeline](pipeline.md) e [Terminale](terminale.md).
+
 Questa pagina elenca **tutti i simboli pubblici** esposti direttamente da `import octoananas as oa`, con le firme effettive del codice e le docstring. Per un'introduzione ai parametri di uso comune consultare le altre pagine della Wiki.
 
 Le firme includono parametri facoltativi e valori predefiniti. Le proprietà sono elencate sotto la rispettiva classe.

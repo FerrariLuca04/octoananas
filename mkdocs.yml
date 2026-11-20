@@ -1,16 +1,67 @@
-site_name: Octoananas - Wiki
-site_description: Libreria Python per analisi di dati ROOT e Octopus
-repo_name: octoananas
-nav:
-  - Introduzione: wiki/README.md
-  - Lettura ROOT: wiki/lettura-root.md
-  - Tagli e interrogazioni: wiki/tagli.md
-  - Grafici e interazione: wiki/grafici.md
-  - Analisi fisica: wiki/analisi.md
-  - Pipeline e terminale: wiki/pipeline.md
-  - API completa: wiki/API.md
+site_name: Octoananas
+site_description: Documentazione tecnica della libreria Python Octoananas
+site_author: Octoananas contributors
+# site_url e repo_url vanno aggiunti dopo l'attivazione di GitHub Pages.
+# Esempio di site_url: https://NOMEUTENTE.github.io/octoananas/
+
 theme:
-  name: mkdocs
+  name: material
+  language: it
+  logo: assets/logo.png
+  favicon: assets/favicon.png
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+  palette:
+    - scheme: slate
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Passa al tema chiaro
+    - scheme: default
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Passa al tema scuro
+
+plugins:
+  - search
+
 markdown_extensions:
+  - admonition
+  - attr_list
   - tables
-  - fenced_code
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+
+nav:
+  - Panoramica: index.md
+  - Introduzione:
+      - Manuale: wiki/README.md
+      - Installazione (Linux, macOS, Windows): wiki/installazione.md
+      - Primo utilizzo: wiki/guida-rapida.md
+      - Modello dei dati: wiki/concetti.md
+  - Utilizzo della libreria:
+      - Lettura ROOT: wiki/lettura-root.md
+      - Espressioni e selezioni: wiki/tagli.md
+      - Grafici e interazione: wiki/grafici.md
+      - Analisi fisica: wiki/analisi.md
+      - Pipeline ed esportazione: wiki/pipeline.md
+      - Interfaccia da terminale: wiki/terminale.md
+  - Riferimenti:
+      - Riferimento API: wiki/API.md
+      - Problemi frequenti: wiki/problemi-frequenti.md
+  - Sviluppo e pubblicazione:
+      - Contribuire: wiki/contribuire.md
+      - Sito su GitHub Pages: wiki/pubblicazione.md

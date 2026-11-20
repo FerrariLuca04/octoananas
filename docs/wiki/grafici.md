@@ -1,163 +1,375 @@
-# Grafici Matplotlib, ROOT Draw ed etichette al clic
+# Grafici Matplotlib: istogrammi, scatter, TH1, TH2 e TGraph
 
-## Regole comuni
+## 1. Prima di tutto: come nasce un grafico
 
-Tutti i grafici restituiscono un `PlotResult`, con `.fig` (figura Matplotlib), `.ax` (assi), `.counts`, `.edges` e `.artist` se pertinenti. La finestra viene aperta solo con `.show()` o `matplotlib.pyplot.show()`; il file si salva con `.save("nome.png", dpi=200)`; `.close()` libera la figura. È sempre possibile usare gli oggetti Matplotlib restituiti per aggiungere curve, linee, etichette, limiti personalizzati e annotazioni.
+I metodi grafici restituiscono un oggetto **`PlotResult`**. Octoananas prepara i dati e usa Matplotlib per creare la figura, ma **non la apre automaticamente**.
 
 ```python
-result = data.hist("optimumfilter.amplitude", bins=100, logy=True)
-result.ax.axvline(1.0, color="red", linestyle="--", label="soglia")
-result.ax.legend()
-result.save("results/ampiezza.svg")
-result.close()
+import octoananas as oa
+
+with oa.open("dati/misura.root") as root:
+    data = root.dataset()
+    plot = data.hist("baseline.RMS", bins=100)
+    plot.save("results/rms.png")
+    plot.close()
 ```
 
-### Sintassi ROOT-like `data.draw`
+Per vedere la finestra anziché salvare:
 
 ```python
-# Un branch: istogramma
-data.draw("optimumfilter.amplitude", bins=100)
+plot = data.hist("baseline.RMS")
+plot.show()  # richiede un backend Matplotlib con finestra grafica
+```
 
-# Due branch: y:x significa baseline in ordinata, ampiezza in ascissa
+`PlotResult` possiede:
+
+| Proprietà o metodo | Tipo / uso | Significato |
+|---|---|---|
+| `plot.fig` | `matplotlib.figure.Figure` | Intera figura: può avere uno o più assi. |
+| `plot.ax` | `matplotlib.axes.Axes` | Assi principali: permettono di aggiungere linee, titoli e limiti. |
+| `plot.counts` | array, dizionario oppure `None` | Conteggi o valori calcolati quando disponibili. |
+| `plot.edges` | array, coppia di array oppure `None` | Bordi dei bin quando disponibili. |
+| `plot.artist` | oggetto grafico Matplotlib | Linea, scatter o immagine principale, se presente. |
+| `plot.save(path, dpi=200, **kwargs)` | restituisce `Path` | Salva nel formato scelto dall'estensione (`.png`, `.pdf`, `.svg`, ...). Crea la directory se manca. |
+| `plot.show(block=None)` | apre una finestra | Visualizza attraverso il backend grafico Matplotlib corrente. |
+| `plot.close()` | chiude la figura | Libera le risorse grafiche della figura. |
+
+## 2. `data.draw`: interfaccia simile a ROOT
+
+Il metodo `draw` interpreta una stringa con una o due variabili:
+
+```python
+# Una variabile: crea un istogramma 1D.
+data.draw("optimumfilter.amplitude", bins=120)
+
+# Due variabili: y:x (RMS sull'asse y, ampiezza sull'asse x).
+data.draw("baseline.RMS:optimumfilter.amplitude", click=False)
+
+# Stesse variabili, ma con una mappa a colori 2D.
 data.draw("baseline.RMS:optimumfilter.amplitude",
-          cut="module.issignal && baseline.RMS < 0.01")
-
-# Stessi branch, densità 2D
-data.draw("baseline.RMS:optimumfilter.amplitude",
-          kind="hist2d", bins=(120, 80), logz=True)
+          kind="hist2d", bins=(100, 80), logz=True)
 ```
 
-Con `draw(expression, y=None, cut="", groups=None, kind="auto", **kwargs)`:
+**Ordine importante:** la scrittura ROOT-like è `"y:x"`, mentre il metodo esplicito `data.scatter(x, y)` riceve **prima x e poi y**.
 
-- `expression`: ramo, espressione numerica oppure `"y:x"`.
-- `y`: espressione per l'ordinata; prevale sul parsing del separatore `:`.
-- `cut`: selezione comune a tutte le serie, espressa come in ROOT.
-- `groups`: mappa `{etichetta_legenda: condizione}` per confrontare selezioni sul medesimo grafico (istogrammi o scatter).
-- `kind`: `auto` (1D = hist, 2D = scatter), `hist`, `scatter`, `hist2d`, `profile`.
-- Le opzioni restanti vengono passate alla funzione grafica specifica.
+**Firma:** `data.draw(expression, *, y=None, cut="", groups=None, kind="auto", **kwargs)`.
 
-I metodi `root.draw(expression, entries=None, ...)`, `EventDataset.draw(...)` e `EventView.draw(...)` usano le stesse regole. L'interfaccia strutturata `.hist`, `.scatter`, `.hist2d` e `.profile` evita di dover ricordare la sintassi delle stringhe.
+| Parametro | Default | Significato |
+|---|---|---|
+| `expression` | obbligatorio | Un branch o una formula, oppure `"y:x"` per due dimensioni. |
+| `y` | `None` | Ordinata passata separatamente; utile se non vuoi usare `"y:x"`. |
+| `cut` | `""` | Condizione extra valida per il grafico corrente, oltre ai tagli già attivi nel dataset. |
+| `groups` | `None` | Dizionario `{nome_in_legenda: condizione}` per sovrapporre serie nei grafici 1D o scatter. |
+| `kind` | `"auto"` | Con una variabile disegna `hist`; con due variabili disegna `scatter`. Opzioni: `auto`, `hist`, `scatter`, `hist2d`, `profile`. |
+| `**kwargs` | — | Opzioni specifiche del metodo grafico richiamato, come `bins`, `logy`, `title`, `click_fields`. |
 
-## Istogrammi 1D
+`root.draw(...)`, `data.draw(...)` e `vista.draw(...)` sono scorciatoie per disegnare file, dataset o una selezione di eventi. `hist2d` e `profile` **non supportano** `groups` nel metodo `draw` di questa versione.
 
-`data.hist(expression, *, cut="", groups=None, bins=100, range=None, logx=False, logy=False, norm=False, density=False, xlabel=None, ylabel=None, title=None, color=None, alpha=None, linewidth=None, kind="step", xlim=None, ylim=None, grid=None, ax=None, figsize=None)`.
-
-| Parametro | Funzione |
-|---|---|
-| `expression` | Formula del valore istogrammato |
-| `cut` | Taglio comune oltre a quelli già attivi |
-| `groups` | Selezioni sovrapposte con bin condivisi |
-| `bins` | Numero di bin oppure array dei bordi |
-| `range` | `(min, max)` dell'istogramma; automatico se None |
-| `logx` | Scala x logaritmica **e bin logaritmici** |
-| `logy` | Scala y logaritmica |
-| `norm` | Divide per gli eventi finiti selezionati; la somma può essere minore di uno se il range ne esclude alcuni |
-| `density` | Normalizza l'integrale per unità di x a uno; esclusivo rispetto a `norm` |
-| `kind` | `step`, `filled`/`stepfilled` o `bar` |
-| `color`, `alpha`, `linewidth` | Colore, trasparenza e spessore; per più serie si usa la palette globale |
-| `xlabel`, `ylabel`, `title` | Testi degli assi e della figura |
-| `xlim`, `ylim` | Limiti della regione visualizzata (non modificano il binning) |
-| `grid`, `ax`, `figsize` | Griglia, assi esterni, dimensione in pollici |
+## 3. Istogrammi creati dai TTree: `data.hist`
 
 ```python
-data.hist("optimumfilter.amplitude", bins=200, range=(0, 1),
-          groups={"segnali": "module.issignal", "rumore": "module.isnoise"},
-          norm=True, logy=False)
+plot = data.hist(
+    "optimumfilter.amplitude",
+    cut="module.issignal",
+    bins=200,
+    range=(0, 3),
+    logy=True,
+    xlabel="Ampiezza OF",
+    ylabel="Conteggi",
+    title="Spettro degli impulsi",
+)
+plot.save("results/ampiezze.png")
+plot.close()
 ```
 
-## Scatter plot
+**Firma:** `data.hist(expression, *, cut="", groups=None, bins=100, range=None, logx=False, logy=False, norm=False, density=False, xlabel=None, ylabel=None, title=None, color=None, alpha=None, linewidth=None, kind="step", xlim=None, ylim=None, grid=None, ax=None, figsize=None)`.
 
-`data.scatter(x, y, *, cut="", groups=None, show_rest=False, click=True, click_fields=None, click_formatter=None, xlabel=None, ylabel=None, title=None, logx=False, logy=False, xlim=None, ylim=None, color=None, s=None, alpha=None, grid=None, ax=None, figsize=None)`.
+| Parametro | Default | Che cosa controlla |
+|---|---|---|
+| `expression` | obbligatorio | Valore sull'asse X: branch (`"baseline.RMS"`) oppure formula (`"risetime.risetime * 1000"`). |
+| `cut` | `""` | Taglio aggiuntivo, **solo per questo grafico**. |
+| `groups` | `None` | Più selezioni sullo stesso grafico; condividono gli stessi bordi dei bin. |
+| `bins` | `100` | Numero di bin oppure lista/array dei bordi; per esempio `bins=[0, 1, 2, 5]`. |
+| `range` | `None` | Intervallo usato per **costruire i bin**, per esempio `(0, 3)`; gli eventi fuori non vengono conteggiati. |
+| `logx` | `False` | Con `True`, crea **bin logaritmici** e imposta l'asse X logaritmico. Richiede valori positivi nella regione utile. |
+| `logy` | `False` | Con `True`, imposta logaritmica la scala dei conteggi (asse Y); non cambia il binning. |
+| `norm` | `False` | Divide i conteggi per il numero di valori finiti selezionati. La somma dei bin può essere minore di 1 se `range` esclude eventi. |
+| `density` | `False` | Trasforma i conteggi in densità con integrale 1 sull'intervallo istogrammato; non si può combinare con `norm=True`. |
+| `xlabel`, `ylabel`, `title` | `None` | Testi degli assi e titolo. Il nome dell'espressione viene usato di default per X. |
+| `color` | `None` | Colore della serie singola; con più gruppi si usa la palette globale. |
+| `alpha` | `None` | Trasparenza della rappresentazione riempita (`0` invisibile, `1` opaco). |
+| `linewidth` | `None` | Spessore del contorno in Matplotlib. |
+| `kind` | `"step"` | `step` (contorno), `filled`/`stepfilled` (riempito) oppure `bar` (barre). |
+| `xlim`, `ylim` | `None` | **Solo limiti visivi** degli assi, per esempio `xlim=(0, 2)`. Non cambiano il calcolo dei bin. |
+| `grid` | `None` | `True`/`False` per mostrare/nascondere la griglia. `None` usa lo stile globale. |
+| `ax` | `None` | Assi Matplotlib esistenti, per aggiungere il grafico a una figura già creata. |
+| `figsize` | `None` | Dimensione figura `(larghezza, altezza)` in pollici, se `ax=None`. |
 
-- `x`, `y`: espressioni che possono appartenere a TTree differenti del medesimo gruppo.
-- `show_rest=True`: mostra in grigio gli eventi non inclusi nelle serie, senza renderli cliccabili.
-- `s`: dimensione dei marker in punti quadrati.
-- `click=True`: abilita l'identificazione dei punti nel backend Matplotlib interattivo.
-- `click_fields=None`: mostra per default `timestamp.timestamp` e `timestamp.timefromstartrun` se disponibili.
-- `click_fields=["baseline.RMS", "file.entry"]`: elenco dei dati del punto.
-- `click_fields={"baseline.RMS": "RMS [V]"}`: nomi personalizzati delle etichette.
-- `click_formatter=funzione`: riceve la riga pandas originale e restituisce il testo dell'etichetta; prevale su `click_fields`.
-- `groups`: più categorie disegnate con colori distinti, ognuna identificabile al clic.
-- `logx`, `logy`: accettano anche `"symlog"` per scale simmetriche nei grafici scatter.
+### `range` oppure `xlim`?
+
+- `range=(0, 3)` **esclude dagli istogrammi** i valori esterni e decide i bordi dei bin.
+- `xlim=(0, 3)` **ritaglia la visualizzazione**, ma i conteggi possono derivare da un range più ampio.
+
+### Confrontare segnali e rumore sullo stesso istogramma
 
 ```python
-import matplotlib.pyplot as plt
+plot = data.hist(
+    "optimumfilter.amplitude",
+    groups={
+        "segnali": "module.issignal",
+        "rumore": "module.isnoise",
+    },
+    bins=120,
+    norm=True,
+)
+plot.save("results/confronto.png")
+plot.close()
+```
 
-fig = data.scatter(
-    x="optimumfilter.amplitude", y="baselineslope.slope",
-    cut="module.issignal", s=5, show_rest=True,
+`groups` non modifica il dataset. Ogni condizione si combina con la selezione comune e con i tagli del `CutFlow`. `norm=True` confronta le **frazioni** anziché il numero assoluto degli eventi. Se vuoi confrontare conteggi effettivi, lascia `norm=False`.
+
+## 4. Scatter plot: `data.scatter`
+
+Uno scatter mostra ogni evento come un punto `(x, y)`:
+
+```python
+plot = data.scatter(
+    x="timestamp.timefromstartrun",
+    y="baseline.RMS",
+    cut="module.issignal",
+    title="RMS nel corso della run",
+    click=True,
+)
+plot.show()
+```
+
+**Firma:** `data.scatter(x, y, *, cut="", groups=None, show_rest=False, click=True, click_fields=None, click_formatter=None, xlabel=None, ylabel=None, title=None, logx=False, logy=False, xlim=None, ylim=None, color=None, s=None, alpha=None, grid=None, ax=None, figsize=None)`.
+
+| Parametro | Default | Significato |
+|---|---|---|
+| `x`, `y` | obbligatori | Branch o formule rispettivamente per asse orizzontale e verticale. |
+| `cut` | `""` | Taglio comune, applicato in aggiunta alla selezione corrente. |
+| `groups` | `None` | Serie separate con etichetta e colore diverso, per esempio `{"segnali": "module.issignal"}`. |
+| `show_rest` | `False` | Disegna in grigio i punti non appartenenti alle serie mostrate, compresi quelli fuori dalla selezione corrente; questi punti grigi non sono cliccabili. |
+| `click` | `True` | Abilita la scelta dell'evento con clic nella finestra Matplotlib interattiva. |
+| `click_fields` | `None` | Colonne da stampare nell'etichetta. Default: `timestamp.timestamp` e `timestamp.timefromstartrun`, **se presenti**. |
+| `click_formatter` | `None` | Funzione `(riga_pandas) -> testo` che costruisce l'etichetta; ha precedenza su `click_fields`. |
+| `xlabel`, `ylabel`, `title` | `None` | Etichette e titolo. In assenza dei primi due vengono usate le espressioni. |
+| `logx`, `logy` | `False` | Scale degli assi. Accettano `True` e, per scatter, anche `"symlog"`. |
+| `xlim`, `ylim` | `None` | Coppie `(min, max)` per limitare la vista del grafico. |
+| `color` | `None` | Colore se viene disegnata una sola serie. |
+| `s` | `None` | Area del marker in punti² Matplotlib, non il suo raggio. |
+| `alpha` | `None` | Trasparenza dei punti (`0...1`). |
+| `grid` | `None` | Griglia attiva o disattiva. |
+| `ax`, `figsize` | `None` | Assi preesistenti o dimensioni della nuova figura. |
+
+### Etichette degli eventi al clic
+
+Se il file contiene `timestamp.timestamp` e `timestamp.timefromstartrun`, questi due campi vengono mostrati per default. Per aggiungere o rinominare informazioni:
+
+```python
+plot = data.scatter(
+    "optimumfilter.amplitude", "baseline.RMS",
+    click=True,
     click_fields={
+        "file.entry": "entry nel file",
         "timestamp.timestamp": "timestamp Unix [s]",
         "timestamp.timefromstartrun": "tempo dalla partenza [s]",
         "baseline.RMS": "RMS [V]",
-        "file.entry": "entry",
     },
 )
-plt.show()
+plot.show()
 ```
 
-**Nota sull'interazione:** `Agg`, PNG, SVG e PDF non conservano l'interazione; selezionare un backend GUI (TkAgg, QtAgg). Se il cursore ricade su più punti sovrapposti, viene selezionato quello più vicino in coordinate schermo.
+Le **chiavi** del dizionario sono colonne effettivamente presenti nel DataFrame. I **valori** sono etichette scelte liberamente per il riquadro informativo. Se il branch non esiste, il codice genera `KeyError`: verifica prima `data.columns`.
 
-## Istogrammi 2D
-
-`data.hist2d(x, y, *, cut="", bins=(100, 100), range=None, logx=False, logy=False, logz=True, cmap=None, xlabel=None, ylabel=None, title=None, xlim=None, ylim=None, ax=None, figsize=None)`.
-
-- `bins` può essere una coppia di numeri o due array di bordi, uno per asse.
-- `range` è una coppia `((xmin, xmax), (ymin, ymax))`.
-- `logx` e `logy` creano anche bin logaritmici sull'asse relativo.
-- `logz` mostra la densità dei conteggi su scala di colori logaritmica (zeri mascherati).
-- `cmap` usa il nome di una colormap di Matplotlib.
-
-## Profili
-
-`data.profile(x, y, *, cut="", bins=30, range=None, stat="median", min_events=5, xlabel=None, ylabel=None, title=None, logx=False, logy=False, color=None, ax=None, figsize=None)`.
-
-In intervalli di `x`, calcola la mediana (`stat="median"`, errore stimato da MAD) oppure la media (`stat="mean"`, errore standard). `min_events` esclude i bin poco popolati. Il risultato contiene anche `.errors` e `.n_per_bin`.
-
-## TH1, TH2 e TGraph del file
+In alternativa, passa un elenco di nomi senza rinominarli:
 
 ```python
-with oa.open("run.root") as root:
-    root.hist("ANPS").plot(mode="line", logx=True, logy=True).save("ANPS.png")
-    root.hist("averagepowerspectrum_anps_power_freq").plot(logz=True).save("map.png")
-    root.graph("FilteredAP").plot().save("filtered.png")
+click_fields=["file.entry", "baseline.RMS"]
 ```
 
-| Tipo | Opzioni principali |
-|---|---|
-| `Hist1D.plot` | `mode="stairs"|"line"|"points"`, `logx`, `logy`, `color`, `xlabel`, `ylabel`, `title`, `xlim`, `ylim`, `label`, `linewidth`, `marker`, `grid`, `ax`, `figsize`, `errors` |
-| `Hist2D.plot` | `logx`, `logy`, `logz`, `cmap`, `xlabel`, `ylabel`, `title`, `xlim`, `ylim`, `vmin`, `vmax`, `ax`, `figsize` |
-| `RootGraph.plot` | `logx`, `logy`, `color`, `marker`, `xlabel`, `ylabel`, `title`, `label`, `ax`, `figsize`, `linewidth` |
-
-`Hist1D` conserva `values`, `edges`, `variances`; espone `centers`, `widths` e `errors`. `Hist2D` conserva `values`, `xedges`, `yedges`, `variances`. `RootGraph` conserva `x` e `y`. Nessun oggetto modifica il file originale.
-
-## Stile globale
-
-`oa.set_style(**kwargs)` accetta i campi del dizionario `oa.STYLE`: `figsize`, `font_size`, `grid`, `colors`, `discarded_color`, `linewidth`, `scatter_size`, `alpha`, `cmap`. Tutte le opzioni specifiche di un grafico prevalgono sui default disponibili; per le configurazioni Matplotlib avanzate usare `.ax` o `plt.rcParams`.
+Oppure crea completamente il testo con una funzione:
 
 ```python
-oa.set_style(figsize=(11, 6), grid=False, scatter_size=3,
-             colors=("#1560aa", "#bb3333", "#188850"))
+def mia_etichetta(riga):
+    return f"entry: {int(riga['file.entry'])}\nRMS: {riga['baseline.RMS']:.4g}"
+
+plot = data.scatter("optimumfilter.amplitude", "baseline.RMS",
+                    click_formatter=mia_etichetta)
+plot.show()
 ```
 
-`oa.plotting.histogram`, `scatter`, `histogram2d` e `profile` sono funzioni di basso livello per array NumPy. Gli utenti normalmente usano i metodi dei dataset per conservare tagli e associazione degli eventi.
+`riga` è una `pandas.Series` corrispondente all'evento originale. Se molti punti sono sovrapposti, Octoananas sceglie quello più vicino al clic in coordinate schermo.
 
+**Perché il clic non funziona su una PNG?** Il riquadro informativo dipende dagli eventi Matplotlib in una finestra interattiva. Non funziona su immagini statiche né con il backend `Agg`. Su Linux, macOS e Windows verifica la disponibilità di un backend grafico compatibile (ad esempio TkAgg, QtAgg o il backend nativo macOS). Non impostare `MPLBACKEND=Agg` se ti serve una finestra interattiva. Consulta [Installazione e backend grafici](installazione.md#7-finestre-matplotlib-e-grafici-interattivi).
 
-## Disegnare direttamente TH1, TH2 e TGraph dal terminale
+## 5. Istogrammi 2D: `data.hist2d`
 
-```bash
-# Istogramma salvato in ROOT: rappresentazione a linea, assi logaritmici
-octoananas hist file.root averagepowerspectrum_anps_power --mode line --logx --logy --save anps.png
+Quando ci sono molti punti sovrapposti, un istogramma 2D mostra il numero di eventi in celle del piano `(x,y)`.
 
-# Istogramma TH2: scala dei colori logaritmica
-octoananas hist file.root averagepowerspectrum_anps_power_freq --logz --save anps_2d.png
-
-# Elenco di tutti gli oggetti prima di sceglierne uno
-octoananas inspect file.root
+```python
+plot = data.hist2d(
+    "optimumfilter.amplitude", "baseline.RMS",
+    bins=(120, 80),
+    range=((0, 3), (0, 0.02)),
+    logz=True,
+    cmap="viridis",
+)
+plot.save("results/ampiezza_rms_2d.png")
+plot.close()
 ```
 
-Il comando `hist` non richiede un TTree: apre direttamente un oggetto ROOT.
-`--mode` si applica soltanto ai TH1 e accetta `stairs`, `line` o `points`.
-`--logx` e `--logy` controllano gli assi, mentre `--logz` controlla
-la scala cromatica dei TH2. Se `--save` non è specificato, Matplotlib
-apre una finestra sul backend grafico disponibile.
+**Firma:** `data.hist2d(x, y, *, cut="", bins=(100, 100), range=None, logx=False, logy=False, logz=True, cmap=None, xlabel=None, ylabel=None, title=None, xlim=None, ylim=None, ax=None, figsize=None)`.
+
+| Parametro | Default | Significato |
+|---|---|---|
+| `x`, `y` | obbligatori | Variabili per i due assi. |
+| `cut` | `""` | Selezione aggiuntiva. |
+| `bins` | `(100, 100)` | Numero di celle lungo X e Y oppure bordi personalizzati per ciascun asse. |
+| `range` | `None` | `((xmin, xmax), (ymin, ymax))`: intervalli utilizzati per costruire le celle. |
+| `logx`, `logy` | `False` | Se attivi, assi e bordi dei bin diventano logaritmici. |
+| `logz` | `True` | Usa una scala logaritmica per il **colore** (numero di eventi); i bin a zero non hanno colore. |
+| `cmap` | `None` | Nome di una colormap Matplotlib; `None` usa la configurazione globale. |
+| `xlabel`, `ylabel`, `title` | `None` | Testi del grafico. |
+| `xlim`, `ylim` | `None` | Limiti di sola visualizzazione. |
+| `ax`, `figsize` | `None` | Assi esistenti o dimensioni figura. |
+
+`logz=True` non modifica gli assi X/Y; modifica solo la relazione tra conteggio e colore.
+
+## 6. Profili: `data.profile`
+
+Un profilo divide X in intervalli e calcola per ciascuno il valore tipico di Y. È utile per studiare, per esempio, come cambia la RMS media o mediana nel tempo.
+
+```python
+plot = data.profile("timestamp.timefromstartrun", "baseline.RMS",
+                    bins=40, stat="median", min_events=10)
+plot.save("results/profilo_rms.png")
+plot.close()
+```
+
+**Firma:** `data.profile(x, y, *, cut="", bins=30, range=None, stat="median", min_events=5, xlabel=None, ylabel=None, title=None, logx=False, logy=False, color=None, ax=None, figsize=None)`.
+
+| Parametro | Default | Significato |
+|---|---|---|
+| `x`, `y` | obbligatori | Variabili da correlare: X definisce i bin, Y è la quantità riassunta. |
+| `cut` | `""` | Taglio ulteriore. |
+| `bins` | `30` | Numero di intervalli in X oppure relativi bordi. |
+| `range` | `None` | Intervallo `(xmin,xmax)` utilizzato per i bin. |
+| `stat` | `"median"` | `median`: mediana ed errore approssimato da MAD; `mean`: media ed errore standard. |
+| `min_events` | `5` | Numero minimo di eventi perché un bin compaia nel grafico. |
+| `xlabel`, `ylabel`, `title` | `None` | Testi della figura. |
+| `logx`, `logy` | `False` | Scala degli assi; con `logx=True` anche i bin X sono logaritmici. |
+| `color` | `None` | Colore dei punti del profilo. |
+| `ax`, `figsize` | `None` | Assi esterni o dimensioni figura. |
+
+Il risultato espone `plot.errors` (errori sui valori aggregati) e `plot.n_per_bin` (numero di eventi nei bin effettivamente rappresentati), oltre agli attributi comuni a `PlotResult`.
+
+## 7. Istogrammi e grafici **già presenti** nel file ROOT
+
+**Attenzione alla distinzione:** `data.hist("baseline.RMS")` crea un istogramma a partire dalle entries di uno o più TTree. Invece `root.hist("nome_istogramma")` legge un oggetto **TH1/TH2 già salvato** e restituisce un contenitore, al quale devi chiedere `.plot(...)`.
+
+```python
+with oa.open("dati/misura.root") as root:
+    print(root.objects(kind="hist1d"))
+
+    h = root.hist("averagepowerspectrum_anps_power")  # Hist1D
+    p = h.plot(mode="line", logx=True, logy=True)
+    p.save("results/ANPS.png")
+    p.close()
+```
+
+### `Hist1D.plot(...)`
+
+| Parametro | Default | Funzione |
+|---|---|---|
+| `mode` | `"stairs"` | `stairs`: gradini corrispondenti ai bin; `line`: curva ai centri; `points`: punti ai centri. |
+| `logx`, `logy` | `False` | Assi logaritmici; **non ricostruisce i bin** del TH1 esistente. |
+| `color` | `None` | Colore della serie. |
+| `xlabel`, `ylabel`, `title` | `None` | Testi, con default generici o nome dell'oggetto. |
+| `xlim`, `ylim` | `None` | Regione visualizzata. |
+| `label` | `None` | Etichetta per legenda, se sovrapponi curve. |
+| `linewidth`, `marker` | `None` | Spessore della linea e simbolo dei punti. |
+| `grid` | `None` | Griglia. |
+| `ax`, `figsize` | `None` | Assi esterni o figura nuova. |
+| `errors` | `False` | Con `mode="points"`, disegna barre d'errore se `True`. |
+
+Un `Hist1D` contiene `name`, `values`, `edges`, `variances` e calcola le proprietà `centers`, `widths`, `errors`. Se non è presente la somma dei pesi quadratici, gli errori sono stimati come radice quadrata dei contenuti non negativi.
+
+### `Hist2D.plot(...)`
+
+| Parametro | Default | Funzione |
+|---|---|---|
+| `logx`, `logy` | `False` | Scale dei due assi. |
+| `logz` | `True` | Scala dei colori logaritmica quando esistono contenuti positivi. |
+| `cmap` | `"viridis"` | Palette cromatica Matplotlib. |
+| `xlabel`, `ylabel`, `title` | `None` | Testi. |
+| `xlim`, `ylim` | `None` | Limiti della vista. |
+| `vmin`, `vmax` | `None` | Estremi della scala dei colori; sono valori dei contenuti dei bin, non coordinate. |
+| `ax`, `figsize` | `None` | Assi o figura. |
+
+Un `Hist2D` contiene `values` (matrice con forma `[n_x, n_y]`), `xedges`, `yedges` e, se disponibili, `variances`.
+
+### `RootGraph.plot(...)`
+
+| Parametro | Default | Funzione |
+|---|---|---|
+| `logx`, `logy` | `False` | Scale degli assi. |
+| `color`, `marker` | `None` | Colore e simbolo. |
+| `xlabel`, `ylabel`, `title`, `label` | `None` | Testi e legenda. |
+| `ax`, `figsize` | `None` | Assi esistenti o nuova figura. |
+| `linewidth` | `None` | Spessore della linea. |
+
+`RootGraph` contiene `name`, `x`, `y`: sono i dati grafici presenti nel ROOT, non un TTree.
+
+### Sovrapporre due TH1
+
+Per sovrapporre più istogrammi ROOT senza cambiare i loro contenuti, passa gli stessi assi Matplotlib alle due chiamate:
+
+```python
+with oa.open("dati/misura.root") as root:
+    h1 = root.hist("nome_istogramma_1")
+    h2 = root.hist("nome_istogramma_2")
+
+    p = h1.plot(mode="stairs", color="blue", label="campione A")
+    h2.plot(mode="stairs", color="red", label="campione B", ax=p.ax)
+    p.ax.legend()
+    p.save("results/confronto.png")
+    p.close()
+```
+
+I nomi `nome_istogramma_1` e `nome_istogramma_2` sono **segnaposto**: sostituiscili con nomi ottenuti da `root.objects(kind="hist1d")`.
+
+## 8. Stile globale e personalizzazione Matplotlib
+
+```python
+oa.set_style(figsize=(11, 6), font_size=12, grid=True,
+             colors=("#1f77b4", "#ff7f0e"), scatter_size=5)
+```
+
+| Opzione `set_style` | Default | Significato |
+|---|---|---|
+| `figsize` | `(9.0, 5.5)` | Dimensione della figura in pollici. |
+| `font_size` | `11` | Dimensione base di testi e assi. |
+| `grid` | `True` | Mostra la griglia. |
+| `colors` | tupla di 5 colori | Palette per più serie. |
+| `discarded_color` | `"#b9bbc0"` | Colore degli eventi fuori dalle serie se `show_rest=True`. |
+| `linewidth` | `1.5` | Spessore delle linee. |
+| `scatter_size` | `8` | Area predefinita dei marker. |
+| `alpha` | `0.75` | Trasparenza predefinita degli scatter. |
+| `cmap` | `"viridis"` | Palette per gli istogrammi 2D da TTree. |
+
+`oa.STYLE` è il dizionario corrente; `oa.set_style(...)` aggiorna i default **dei grafici successivi**. Un'opzione passata direttamente al metodo grafico, quando supportata, ha la precedenza.
+
+Puoi personalizzare ogni dettaglio usando Matplotlib, senza modificare Octoananas:
+
+```python
+p = data.hist("baseline.RMS")
+p.ax.set_title("Titolo personalizzato")
+p.ax.axvline(0.005, linestyle="--", color="red", label="riferimento")
+p.ax.legend()
+p.save("results/personalizzato.svg")
+p.close()
+```
+
+Per i comandi da shell consulta [Comandi CLI](terminale.md); per i problemi di backend consulta [Problemi frequenti](problemi-frequenti.md).
