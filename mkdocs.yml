@@ -1,0 +1,16 @@
+site_name: Octoananas - Wiki
+site_description: Libreria Python per analisi di dati ROOT e Octopus
+repo_name: octoananas
+nav:
+  - Introduzione: wiki/README.md
+  - Lettura ROOT: wiki/lettura-root.md
+  - Tagli e interrogazioni: wiki/tagli.md
+  - Grafici e interazione: wiki/grafici.md
+  - Analisi fisica: wiki/analisi.md
+  - Pipeline e terminale: wiki/pipeline.md
+  - API completa: wiki/API.md
+theme:
+  name: mkdocs
+markdown_extensions:
+  - tables
+  - fenced_code
