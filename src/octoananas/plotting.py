@@ -222,8 +222,10 @@ def attach_click_labels(result: PlotResult, points: list[tuple], df: pd.DataFram
                              arrowprops=dict(arrowstyle="->", color="#555"), fontsize=9)
     annotation.set_visible(False)
     positions = {artist: np.asarray(indices, dtype=int) for artist, indices in points}
+    selected_point = None
 
     def pick(event):
+        nonlocal selected_point
         artist = event.artist
         if artist not in positions or len(event.ind) == 0:
             return
@@ -235,6 +237,12 @@ def attach_click_labels(result: PlotResult, points: list[tuple], df: pd.DataFram
             idx = int(inds[np.argmin(distances)])
         else:
             idx = int(inds[0])
+        point = (artist, idx)
+        if annotation.get_visible() and selected_point == point:
+            annotation.set_visible(False)
+            selected_point = None
+            result.fig.canvas.draw_idle()
+            return
         row = df.iloc[int(positions[artist][idx])]
         if formatter:
             label = str(formatter(row))
@@ -243,10 +251,21 @@ def attach_click_labels(result: PlotResult, points: list[tuple], df: pd.DataFram
         annotation.xy = offsets[idx]
         annotation.set_text(label or f"entry: {int(positions[artist][idx])}")
         annotation.set_visible(True)
+        selected_point = point
         result.fig.canvas.draw_idle()
 
+    def hide_on_empty_click(event):
+        nonlocal selected_point
+        if any(artist.contains(event)[0] for artist in positions):
+            return
+        if annotation.get_visible():
+            annotation.set_visible(False)
+            selected_point = None
+            result.fig.canvas.draw_idle()
+
     cid = result.fig.canvas.mpl_connect("pick_event", pick)
-    result._callbacks.append((cid, pick, annotation))
+    empty_cid = result.fig.canvas.mpl_connect("button_press_event", hide_on_empty_click)
+    result._callbacks.append((cid, pick, annotation, empty_cid, hide_on_empty_click))
 
 
 def scatter(series: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], *,

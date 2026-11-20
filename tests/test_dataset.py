@@ -95,6 +95,34 @@ def test_scatter_pick_identifies_original_event():
     result.close()
 
 
+def test_scatter_click_toggles_annotation_and_dismisses_on_empty_area():
+    from matplotlib.backend_bases import MouseEvent
+
+    ds = make_data()
+    result = ds.scatter("optimumfilter.amplitude", "baseline.RMS", click=True)
+    result.fig.canvas.draw()
+    annotation = result._callbacks[0][2]
+
+    def click_at(position):
+        x, y = position
+        event = MouseEvent("button_press_event", result.fig.canvas, x, y, button=1)
+        result.fig.canvas.callbacks.process("button_press_event", event)
+
+    point = result.ax.transData.transform(result.artist.get_offsets()[0])
+    empty_area = result.ax.transAxes.transform((0.2, 0.9))
+
+    assert not annotation.get_visible()
+    click_at(point)
+    assert annotation.get_visible()
+    click_at(point)
+    assert not annotation.get_visible()
+    click_at(point)
+    assert annotation.get_visible()
+    click_at(empty_area)
+    assert not annotation.get_visible()
+    result.close()
+
+
 def test_with_column_preserves_named_cuts():
     ds = make_data()
     ds.add_cut("only_signal", "module.issignal")
