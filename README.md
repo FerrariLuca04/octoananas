@@ -13,21 +13,37 @@
 - **Pipeline:** trasformazioni e selezioni riproducibili, riepiloghi, ricette JSON e CSV/Parquet.
 - **CLI:** `octoananas inspect`, `octoananas plot` e `octoananas hist`, anche da terminale senza un editor.
 
-## Installazione su Arch Linux
+## Installazione (Linux, macOS, Windows)
 
-È consigliato Python >=3.10 in un ambiente virtuale:
+Octoananas richiede **Python 3.10 o superiore**. Si consiglia un ambiente virtuale (`venv`) per isolare le dipendenze. I comandi seguenti si eseguono dalla **radice del repository** (la directory che contiene `pyproject.toml`).
+
+**Linux e macOS — bash/zsh:**
 
 ```bash
-cd octoananas
-python -m venv .venv
+cd /percorso/octoananas
+python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e '.[test]'
+python -m pip install -e ".[test]"
 ```
 
-Per i grafici interattivi serve un backend Matplotlib installato sul sistema (ad esempio TkAgg con `tk` o QtAgg con PyQt/PySide). Su Arch Linux, la disponibilità dipende dal metodo con cui Python è stato installato. Un semplice `plt.show()` apre la finestra con zoom, pan e clic sui punti. **Nessun pacchetto Jupyter/ipympl è richiesto.**
+Su Linux con shell **fish**, sostituisci l'attivazione con `source .venv/bin/activate.fish`.
 
-Se l'ambiente non ha accesso a Internet, installare le dipendenze da un mirror o una cache locale. Il progetto contiene il codice sorgente, ma non include i pacchetti terzi.
+**Windows — PowerShell:**
+
+```powershell
+cd C:\percorso\octoananas
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[test]"
+```
+
+Sul **Prompt dei comandi (cmd.exe)**, attiva l'ambiente con `.venv\Scripts\activate.bat`. Se PowerShell blocca lo script di attivazione, è possibile installare senza attivarlo tramite `.\.venv\Scripts\python.exe -m pip install -e ".[test]"`.
+
+L'opzione **`-e` (editable)** mantiene collegato il pacchetto ai file sorgente locali. Per installarlo senza collegamento editable, usa `python -m pip install .` nello stesso ambiente. Per installarlo da un altro progetto indica il percorso della cartella Octoananas invece di `.`.
+
+Per la procedura completa, la configurazione di VS Code, la scelta dell'interprete e gli errori comuni consulta la **[guida all'installazione multipiattaforma](docs/wiki/installazione.md)**.
+
+I grafici interattivi richiedono un backend Matplotlib con interfaccia grafica (ad esempio Tk, Qt oppure quello nativo macOS). Il backend `Agg` consente di salvare immagini ma non di interagire con i punti. **Jupyter e CERN ROOT non sono richiesti.**
 
 ## Avvio rapido
 
@@ -123,39 +139,47 @@ python -m pytest -q
 
 Per abilitare anche il test d'integrazione sul file ROOT di esempio:
 
+**Linux/macOS (bash/zsh):**
+
 ```bash
 export OCTOANANAS_SAMPLE_ROOT=/percorso/Processed_20261021T172610_000386_14.root
 python -m pytest -q
 ```
 
+**Windows (PowerShell):**
+
+```powershell
+$env:OCTOANANAS_SAMPLE_ROOT = "C:\percorso\Processed_20261021T172610_000386_14.root"
+python -m pytest -q
+```
+
+Per cmd.exe e altre shell consulta [Comandi da terminale](docs/wiki/terminale.md#6-eseguire-i-test).
+
 Il test verrà saltato se mancano `uproot` o il file indicato. È possibile verificarne i risultati tramite `pytest -rs`.
 
-## Documentazione e sviluppo
+## Documentazione
 
-La Wiki è in [`docs/wiki/`](docs/wiki/README.md) e descrive tutte le funzioni pubbliche, i parametri e il comportamento, con esempi Python:
+La documentazione tecnica si trova in [`docs/`](docs/index.md) e può essere consultata anche come sito MkDocs Material. Il manuale comprende guide d'uso, descrizione completa dei parametri, riferimento API ed esempi eseguibili.
 
+```bash
+python -m pip install -e '.[docs]'
+mkdocs serve
+```
+
+Il sito viene aperto localmente su `http://127.0.0.1:8000/`. Il tema **scuro** è predefinito e può essere sostituito con il tema chiaro tramite il selettore nell'intestazione.
+
+- [Introduzione e indice](docs/wiki/README.md)
+- [Installazione: Linux, macOS e Windows](docs/wiki/installazione.md)
+- [Primo utilizzo](docs/wiki/guida-rapida.md)
+- [Modello dei dati](docs/wiki/concetti.md)
 - [Lettura ROOT](docs/wiki/lettura-root.md)
-- [Grafici e interazione](docs/wiki/grafici.md)
-- [Tagli e interrogazioni](docs/wiki/tagli.md)
+- [Selezioni e tagli](docs/wiki/tagli.md)
+- [Grafici](docs/wiki/grafici.md)
 - [Analisi fisica](docs/wiki/analisi.md)
-- [Pipeline e salvataggio](docs/wiki/pipeline.md)
-- [Riferimento completo API](docs/wiki/API.md)
+- [Pipeline](docs/wiki/pipeline.md)
+- [Riferimento API](docs/wiki/API.md)
+- [Pubblicazione con GitHub Pages](docs/wiki/pubblicazione.md)
 
-Gli esempi eseguibili sono in [`examples/`](examples/). **Non sono presenti file `.ipynb`.** Il codice è organizzato in moduli sotto `src/octoananas` e i test in `tests`.
+**Repository privato:** il sito locale non viene pubblicato online. La pubblicazione GitHub Pages richiede configurazione e un piano idoneo; la visibilità del sito può essere pubblica anche quando il codice è privato.
 
-### Limiti della versione 0.1
-
-- TTree con lo stesso numero di entries vengono uniti per posizione; non si verificano timestamp/ID in questa versione perché la corrispondenza è garantita dal produttore Octopus.
-- I branch vettoriali e jagged vengono ignorati dal DataFrame generale: il lettore è strutturato per estenderli in futuro.
-- Un singolo dataset non comprende TTree con numeri di entries diversi, né file ROOT differenti.
-- Non sono ancora portate le analisi avanzate delle coincidenze multi-canale, degli heater e del confronto tra run presenti nella libreria originale.
-- I grafici cliccabili funzionano solo quando Matplotlib usa un backend interattivo. Le immagini statiche PNG/PDF/SVG non conservano l'interazione.
-- La libreria carica in memoria il gruppo richiesto al primo accesso. Per file grandi utilizzare la proiezione selettiva dei branch con `root.dataset(columns=[...])`.
-
-## Provenienza delle funzionalità
-
-I moduli prendono ispirazione da `01_settaggi_octopus.ipynb`, `analisi_singolo_canale.ipynb` e `analisi_lib.py`: workflow di qualità, slope, pile-up, impulsi medi, ANPS, optimum filter, fit, calibrazione e analisi degli eventi. I sorgenti sono stati riorganizzati e riscritti per un uso da script, senza importazioni Jupyter.
-
-## Licenza
-
-MIT, vedere [LICENSE](LICENSE).
+Gli esempi eseguibili si trovano in [`examples/`](examples/), i test in [`tests/`](tests/).

@@ -1,70 +1,128 @@
-# Pipeline, esportazione e applicazioni da terminale
+# Pipeline: eseguire un'analisi in passi riproducibili
 
-## Analisi riproducibili
+Una **pipeline** descrive una sequenza ordinata di operazioni: tagli, calcolo di nuove colonne, stabilizzazione e calibrazione. È utile quando una procedura deve essere eseguita su più run o quando vuoi ricordare precisamente quale trasformazione hai applicato.
+
+## 1. Esempio completo
 
 ```python
 import octoananas as oa
 
-with oa.open("Processed_run.root") as root:
+with oa.open("dati/misura.root") as root:
     data = root.dataset()
+
     analysis = oa.Analysis(data)
     analysis.add_cut("segnali", "module.issignal")
-    analysis.add_cut("rms", "baseline.RMS < 0.01")
-    analysis.add_column("rise_ms", "risetime.risetime*1000")
+    analysis.add_cut("RMS", "baseline.RMS < 0.01")
+    analysis.add_column("rise_ms", "risetime.risetime * 1000")
+
     result = analysis.run()
 
-    print(result.table())
-    result.draw("rise_ms", bins=80).save("results/rise_ms.png")
-    result.save_events("results/segnali.csv")
-    result.save_summary("results/analisi.json")
+    print(result.table().to_string(index=False))
+    plot = result.draw("rise_ms", bins=80)
+    plot.save("results/rise_time.png")
+    plot.close()
+
+    result.save_events("results/eventi.csv")
+    result.save_summary("results/risultato.json")
     analysis.save_recipe("results/ricetta.json")
 ```
 
-`Analysis(source)` accetta un `EventDataset`, una `EventView` o un DataFrame. I passaggi vengono registrati in ordine e applicati solo con `.run()`. L'analisi crea un DataFrame di lavoro indipendente: non modifica le colonne originali del file ROOT.
+**Che cosa succede, in ordine?**
 
-### Metodi di `Analysis`
+1. `oa.Analysis(data)` registra la sorgente. Non esegue ancora i passi.
+2. Ogni `add_*` aggiunge un'operazione alla lista, nell'ordine scritto.
+3. `analysis.run()` crea un **DataFrame di lavoro indipendente** e applica le operazioni.
+4. `result` conserva dati elaborati, tagli e modelli. I dati nel file ROOT non vengono modificati.
+5. Il grafico e i file di output utilizzano la selezione finale.
 
-| Metodo | Parametri | Effetto |
+Il valore `0.01` è dimostrativo e deve essere scelto in base ai dati reali.
+
+## 2. La classe `Analysis`
+
+**Firma:** `oa.Analysis(source)`.
+
+| Parametro | Tipo ammesso | Spiegazione |
 |---|---|---|
-| `add_cut(name, condition)` | nome + espressione, maschera o funzione(df) | Filtra logicamente gli eventi; i tagli possono usare colonne definite prima |
-| `add_column(name, expression)` | nome + formula o funzione(df) | Aggiunge una colonna derivata |
-| `add_stabilization(name, *, amplitude, reference, select, method="baseline", **kwargs)` | colonna d'uscita, ramo ampiezza, ramo baseline/tempo, condizione sulla riga di riferimento, parametri di `fit_stabilization` | Stima e applica la correzione; salva il modello nel risultato |
-| `add_calibration(name, *, amplitude, calibration)` | nome della colonna energia, branch di ampiezza, oggetto `Calibration` | Converte ampiezza in energia |
-| `run()` | — | Esegue in ordine e restituisce `AnalysisResult` |
-| `save_recipe(path)` | percorso JSON | Esporta i passi e i coefficienti di calibrazione, ma non il codice di funzioni Python fornite dall'utente |
+| `source` | `EventDataset`, `EventView`, `pandas.DataFrame` | Origine delle entries. Se è un dataset o una vista, la pipeline parte dalla relativa selezione; con un DataFrame parte da tutte le righe. |
 
-Un taglio `add_cut` registra solo la maschera, senza cancellare gli eventi dal DataFrame di lavoro. I passi di stabilizzazione usano anche la maschera cumulativa precedente. I parametri specifici di `fit_stabilization` (come `deg`, `nsigma` e `events_per_node`) si passano alla pipeline con `**kwargs`.
+### Tutti i metodi principali
 
-### `AnalysisResult`
-
-`result.df` contiene il DataFrame elaborato con tutti gli eventi; `result.selected` contiene il sottoinsieme selezionato; `result.cutflow` è l'oggetto con i contatori; `result.models` conserva calibrazioni e stabilizzazioni.
-
-| Metodo | Parametri | Risultato |
+| Metodo | Input | Output e comportamento |
 |---|---|---|
-| `table()` | — | Riepilogo dei tagli, con frazioni di eventi sopravvissuti |
-| `dataset()` | — | Nuovo EventDataset con le colonne elaborate e il taglio finale |
-| `draw(expression, **kwargs)` | sintassi ROOT-like e impostazioni grafiche | Plot sugli eventi finali |
-| `save_events(path)` | `.csv`, `.parquet` o `.pkl` | Salva eventi selezionati; Parquet richiede pyarrow/fastparquet |
-| `save_summary(path)` | JSON | Salva conteggi, CutFlow e parametri principali dei modelli |
+| `add_cut(name, condition)` | Nome e condizione ROOT-like, array o funzione `f(df)` | Registra un taglio. **Non elimina subito righe**. Le condizioni possono utilizzare colonne create da passi precedenti. |
+| `add_column(name, expression)` | Nome e formula ROOT-like, array oppure funzione `f(df)` | Registra una colonna derivata. Viene calcolata su tutte le righe al momento dell'esecuzione. |
+| `add_stabilization(name, *, amplitude, reference, select, method="baseline", **kwargs)` | Nome colonna di output, colonna ampiezza, riferimento baseline/tempo, selezione della riga, opzioni del fit | Registra la stima di una stabilizzazione e l'aggiunta della colonna corretta. |
+| `add_calibration(name, *, amplitude, calibration)` | Nome colonna energia, espressione di ampiezza, oggetto `Calibration` | Registra la conversione ampiezza → energia. |
+| `run()` | Nessuno | Esegue i passi nell'ordine definito e restituisce `AnalysisResult`. |
+| `save_recipe(path)` | Percorso `.json` | Salva una descrizione dei passi serializzabili; **non** salva un programma Python eseguibile. |
 
-Una ricetta JSON salvata con `save_recipe` è una descrizione dei passi, non uno script eseguibile. Per riprodurre un'analisi eseguire lo script Python che costruisce e lancia l'oggetto `Analysis` oppure implementare un lettore delle ricette. Questa distinzione evita di trattare una serializzazione come codice eseguibile.
+I metodi `add_*` restituiscono la stessa `Analysis`, permettendo la scrittura concatenata:
 
-## Esplorazione in terminale
-
-```bash
-python -m octoananas inspect /percorso/Processed_run.root --branches
-python -m octoananas plot /percorso/Processed_run.root \
-  'baseline.RMS:optimumfilter.amplitude' --kind hist2d --logz \
-  --cut 'module.issignal' --bins 100 --save results/scatter2d.png
+```python
+analysis = (oa.Analysis(data)
+            .add_cut("segnali", "module.issignal")
+            .add_column("rise_ms", "risetime.risetime * 1000"))
 ```
 
-`octoananas` e `python -m octoananas` equivalgono. `inspect` richiede il percorso del file, e accetta `--branches`. `plot` richiede file ed espressione, e accetta `--group <numero_entries>`, `--cut`, `--kind`, `--bins`, `--logx`, `--logy`, `--logz` (hist2d), `--raw`, `--title`, `--save <file>` e `--show`. Per un plot 2D con `--kind auto`, viene scelto uno scatter; per una heatmap specificare `--kind hist2d`.
+### Significato dei parametri della stabilizzazione in pipeline
 
-## Test e collaborazione
-
-```bash
-python -m pytest -q
-OCTOANANAS_SAMPLE_ROOT=/percorso/file.root python -m pytest -rs
+```python
+analysis.add_stabilization(
+    "amp_stab",                            # nome della nuova colonna
+    amplitude="optimumfilter.amplitude",   # ampiezza di partenza
+    reference="baseline.baseline",         # variabile rispetto a cui correggere
+    select="optimumfilter.amplitude > 0.1 && optimumfilter.amplitude < 0.2",
+    method="baseline",                     # stabilizzazione in funzione della baseline
+    deg=1,                                  # parametro inoltrato a fit_stabilization
+    nsigma=3,
+)
 ```
 
-I test unitari utilizzano dataset sintetici, Matplotlib Agg e un backend ROOT simulato per verificare anche il raggruppamento di TTree di lunghezza diversa. Il test con il ROOT reale richiede l'installazione di `uproot` e il percorso di esempio. Il progetto è estensibile aggiungendo moduli e test nei percorsi `src/octoananas/` e `tests/`, aggiornando la Wiki.
+- `select` sceglie gli eventi della **riga di riferimento** per stimare la correzione; è combinato con i tagli già registrati prima di questo passo.
+- `reference` è la variabile X della deriva: di solito `baseline.baseline` oppure un tempo.
+- I parametri come `deg`, `nsigma`, `n_iter` ed `events_per_node` vengono passati alla funzione `oa.fit_stabilization`, descritta in [Analisi fisica](analisi.md).
+- Per fare una calibrazione in pipeline devi prima ottenere un modello `Calibration` usando `oa.fit_calibration(...)`.
+
+## 3. La classe `AnalysisResult`
+
+Dopo `result = analysis.run()`, l'oggetto espone:
+
+| Proprietà / metodo | Tipo restituito | Contenuto |
+|---|---|---|
+| `result.df` | DataFrame | **Tutte le entries** del DataFrame elaborato, comprese quelle scartate dai tagli. Include colonne derivate. |
+| `result.selected` | DataFrame | Entries che passano tutti i tagli finali. |
+| `result.cutflow` | CutFlow | Registro dei tagli e maschere della pipeline. |
+| `result.models` | dizionario | Modelli di stabilizzazione e calibrazione costruiti/applicati. |
+| `result.table()` | DataFrame | Conteggi e percentuali per ogni taglio. |
+| `result.dataset()` | EventDataset | Nuovo dataset con colonne derivate e **selezione finale** applicata come taglio `pipeline`. |
+| `result.draw(expression, **kwargs)` | PlotResult | Grafico sugli eventi selezionati, con la sintassi di `data.draw`. |
+| `result.save_events(path)` | Path | Esporta solo gli eventi selezionati. |
+| `result.save_summary(path)` | Path | JSON con conteggi, tabella CutFlow e informazioni essenziali sui modelli. |
+
+Non confondere `result.df` con `result.selected`: il primo serve quando vuoi conservare tutte le entries insieme ai valori derivati; il secondo serve quando vuoi esportare **solo gli eventi che sopravvivono ai tagli**.
+
+## 4. Salvare gli eventi
+
+`result.save_events(path)` usa l'estensione del percorso per scegliere il formato:
+
+| Estensione | Formato | Note |
+|---|---|---|
+| `.csv` | Testo CSV | Leggibile con molti programmi, ma può essere voluminoso. |
+| `.parquet` | Parquet | Compresso e tipizzato; richiede `pyarrow` o `fastparquet` installato. |
+| `.pkl` / `.pickle` | Pickle pandas | Formato Python. Carica file pickle soltanto da fonti affidabili. |
+
+Le cartelle di output vengono create se mancano. Per JSON, `result.save_summary("results/riepilogo.json")` salva il risultato numerico sintetico, non l'intero DataFrame.
+
+## 5. Ricetta JSON: cosa fa e cosa NON fa
+
+`analysis.save_recipe("results/ricetta.json")` crea un documento JSON che descrive le operazioni, comprese le espressioni e gli eventuali coefficienti di una calibrazione.
+
+**Non è presente nella versione 0.1 un esecutore di ricette JSON.** Quindi salvare la ricetta **non significa poter eseguire** in seguito `load_recipe(...)`: quel metodo non è implementato. Per riprodurre un'analisi riesegui lo script `.py` che costruisce la pipeline.
+
+Le condizioni o colonne definite tramite funzioni Python (`lambda`, `def`) e gli array non sono rappresentabili automaticamente nella ricetta e provocano un errore in `save_recipe`. Per ricette serializzabili, preferisci espressioni testuali.
+
+## 6. Interazione con dataset e selezioni
+
+Il registro `CutFlow` del dataset rappresenta lo stato delle selezioni utilizzate nelle analisi dirette. Una `EventView` consente di utilizzare una popolazione già delimitata come sorgente di una procedura. `Analysis` registra invece un programma di passi, inclusi la creazione di colonne e i modelli; `AnalysisResult` conserva lo stato dopo l'esecuzione. La pipeline non sostituisce il CutFlow: ne costruisce uno per la propria sequenza di tagli.
+
+Per gli script da eseguire direttamente in shell, consulta [Comandi da terminale](terminale.md).

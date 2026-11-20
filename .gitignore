@@ -8,5 +8,9 @@ dist/
 *.root
 results/
 *.png
+!docs/assets/*.png
 *.pdf
 *.svg
+
+# Build output MkDocs
+site/

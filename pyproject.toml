@@ -21,7 +21,7 @@ classifiers = [
 
 [project.optional-dependencies]
 test = ["pytest>=7", "pytest-cov>=4"]
-docs = ["mkdocs>=1.5"]
+docs = ["mkdocs>=1.5", "mkdocs-material>=9.5,<10"]
 
 [project.scripts]
 octoananas = "octoananas.cli:main"
