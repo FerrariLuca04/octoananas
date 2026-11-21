@@ -268,42 +268,188 @@ def attach_click_labels(result: PlotResult, points: list[tuple], df: pd.DataFram
     result._callbacks.append((cid, pick, annotation, empty_cid, hide_on_empty_click))
 
 
+
+def _scatter_density_bins(ax, series, bins, xlim=None, ylim=None):
+    """Conta gli eventi unici per cella e restituisce un conteggio per punto.
+
+    La griglia è uniforme nelle coordinate trasformate degli assi (anche log e
+    symlog). Gli stessi eventi presenti in più serie vengono contati una sola
+    volta; eventi diversi con coordinate identiche rimangono distinti.
+    """
+    if isinstance(bins, (int, np.integer)):
+        bins = (int(bins), int(bins))
+    if (not isinstance(bins, (tuple, list)) or len(bins) != 2 or
+            any(not isinstance(n, (int, np.integer)) or isinstance(n, (bool, np.bool_)) or n < 2
+                for n in bins)):
+        raise ValueError("density_bins deve essere un intero >= 2 o una coppia (nx, ny) di interi >= 2")
+
+    if not series or not any(len(ids) for _, _, _, ids in series):
+        return [], None, None
+
+    xs = np.concatenate([x for _, x, _, _ in series])
+    ys = np.concatenate([y for _, _, y, _ in series])
+    ids = np.concatenate([idx for _, _, _, idx in series])
+    _, first = np.unique(ids, return_index=True)
+
+    tx = ax.xaxis.get_transform()
+    ty = ax.yaxis.get_transform()
+    x_all = np.asarray(tx.transform(xs[first]), float)
+    y_all = np.asarray(ty.transform(ys[first]), float)
+    finite = np.isfinite(x_all) & np.isfinite(y_all)
+    x_all, y_all = x_all[finite], y_all[finite]
+    if not len(x_all):
+        return [], None, None
+
+    def edges(values, limits, transform, n):
+        if limits is None:
+            low, high = float(values.min()), float(values.max())
+            if low == high:
+                half = max(0.5, abs(low) * 0.01)
+                low, high = low - half, high + half
+            else:
+                margin = 0.01 * (high - low)
+                low, high = low - margin, high + margin
+        else:
+            lo, hi = np.asarray(limits, dtype=float)
+            if not (np.isfinite(lo) and np.isfinite(hi) and lo != hi):
+                raise ValueError("I limiti della densità devono essere finiti e distinti")
+            low, high = sorted((float(transform.transform(lo)), float(transform.transform(hi))))
+            if not np.isfinite([low, high]).all() or low == high:
+                raise ValueError("Limiti degli assi non validi per il calcolo della densità")
+        return np.linspace(low, high, n + 1)
+
+    ex = edges(x_all, xlim, tx, bins[0])
+    ey = edges(y_all, ylim, ty, bins[1])
+    counts, _, _ = np.histogram2d(x_all, y_all, bins=(ex, ey))
+    if counts.sum() == 0:
+        return [], None, None
+
+    point_counts = []
+    for _, x, y, _ in series:
+        px = np.asarray(tx.transform(x), float)
+        py = np.asarray(ty.transform(y), float)
+        inside = (np.isfinite(px) & np.isfinite(py) &
+                  (px >= ex[0]) & (px <= ex[-1]) &
+                  (py >= ey[0]) & (py <= ey[-1]))
+        values = np.full(len(x), np.nan)
+        ix = np.clip(np.searchsorted(ex, px[inside], side="right") - 1, 0, bins[0] - 1)
+        iy = np.clip(np.searchsorted(ey, py[inside], side="right") - 1, 0, bins[1] - 1)
+        values[inside] = counts[ix, iy]
+        point_counts.append(values)
+
+    # I bordi restituiti sono nelle unità originarie delle variabili x e y.
+    original_edges = (tx.inverted().transform(ex), ty.inverted().transform(ey))
+    return point_counts, counts, original_edges
+
+
+def _density_colorbar_label(edges) -> str:
+    """Descrive la griglia della densità nel solo label della colorbar.
+
+    Per assi lineari indica la larghezza del bin nelle unità originali.
+    Per assi logaritmici indica invece il fattore tra bordi consecutivi.
+    """
+    ex, ey = (np.asarray(edge, dtype=float) for edge in edges)
+    nx, ny = len(ex) - 1, len(ey) - 1
+
+    def bin_size(edge, axis):
+        widths = np.diff(edge)
+        if np.all(np.isfinite(widths)) and np.allclose(widths, widths[0], rtol=1e-6, atol=0):
+            return f"Δ{axis}={widths[0]:.3g}"
+
+        if np.all(edge > 0):
+            ratios = edge[1:] / edge[:-1]
+            if np.all(np.isfinite(ratios)) and np.allclose(ratios, ratios[0], rtol=1e-6, atol=0):
+                return f"{axis}×{ratios[0]:.3g}/bin"
+
+        return f"{axis}: bin variabili"
+
+    return f"Eventi per bin ({nx}×{ny})\n{bin_size(ex, 'x')}; {bin_size(ey, 'y')}"
+
+
 def scatter(series: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], *,
             df: pd.DataFrame | None = None, click=True, click_fields=None, click_formatter=None,
             show_rest: tuple | None = None, xlabel=None, ylabel=None, title=None,
             logx=False, logy=False, xlim=None, ylim=None, color=None,
-            cmap=None, s=None, alpha=None, grid=None, ax=None, figsize=None) -> PlotResult:
-    """Scatter sovrapposti; opzionalmente abilita le etichette al clic.
+            cmap=None, s=None, alpha=None, grid=None, ax=None, figsize=None,
+            color_by_density=False, density_bins=60, density_log=True) -> PlotResult:
+    """Scatter con colore per serie oppure per conteggio locale degli eventi.
 
     ``series`` contiene {nome: (x, y, posizioni nel DataFrame originale)}.
-    I punti non finiti vengono esclusi mantenendo la corrispondenza degli indici.
+    Quando ``color_by_density=True``, ogni punto assume il colore del numero di
+    eventi presenti nella stessa cella di una griglia 2D. Una singola griglia
+    comprende tutte le serie selezionate, senza duplicare le entries comuni.
+    I punti ``show_rest`` non partecipano alla stima e rimangono grigi.
     """
+    if color_by_density and color is not None:
+        raise ValueError("color e color_by_density non possono essere utilizzati insieme")
+
     fig, ax = _get_ax(ax, figsize)
     pickable = []
     styles = STYLE["colors"]
     first_artist = None
+    xscale = "log" if logx is True else logx or "linear"
+    yscale = "log" if logy is True else logy or "linear"
+    # Le trasformazioni degli assi servono per costruire celle uniformi
+    # anche in coordinate logaritmiche.
+    ax.set_xscale(xscale)
+    ax.set_yscale(yscale)
+    prepared = []
+    for name, (x, y, indices) in series.items():
+        (xx, yy), valid = _finite(x, y)
+        ids = np.asarray(indices, dtype=int)[valid]
+        if color_by_density:
+            positive = np.ones(len(xx), dtype=bool)
+            if xscale == "log":
+                positive &= xx > 0
+            if yscale == "log":
+                positive &= yy > 0
+            xx, yy, ids = xx[positive], yy[positive], ids[positive]
+        prepared.append((name, xx, yy, ids))
+
+    point_counts = []
+    counts = edges = None
+    norm = None
+    if color_by_density:
+        point_counts, counts, edges = _scatter_density_bins(
+            ax, prepared, density_bins, xlim=xlim, ylim=ylim,
+        )
+        if counts is not None:
+            maximum = max(float(counts.max()), 2.0)
+            norm = LogNorm(vmin=1, vmax=maximum) if density_log else Normalize(vmin=1, vmax=maximum)
+
     if show_rest is not None:
         xv, yv, indices = show_rest
         filtered, valid = _finite(xv, yv)
-        ax.scatter(*filtered, s=s if s is not None else STYLE["scatter_size"], color=STYLE["discarded_color"],
-                   alpha=0.35, linewidths=0, rasterized=True, label="altri eventi")
-    for k, (name, (x, y, indices)) in enumerate(series.items()):
-        (xx, yy), valid = _finite(x, y)
-        ids = np.asarray(indices, dtype=int)[valid]
-        artist = ax.scatter(xx, yy, s=s if s is not None else STYLE["scatter_size"],
-                            color=color if len(series) == 1 and color is not None else styles[k % len(styles)],
-                            alpha=alpha if alpha is not None else STYLE["alpha"],
-                            edgecolors="none", rasterized=True, label=name,
-                            picker=5 if click else None)
+        ax.scatter(*filtered, s=s if s is not None else STYLE["scatter_size"],
+                   color=STYLE["discarded_color"], alpha=0.35,
+                   linewidths=0, rasterized=True, label="altri eventi")
+
+    markers = ("o", "^", "s", "D", "v", "P", "X")
+    for k, (name, xx, yy, ids) in enumerate(prepared):
+        options = {}
+        if color_by_density and counts is not None:
+            options.update(c=point_counts[k], cmap=cmap or STYLE["cmap"], norm=norm)
+        else:
+            options["color"] = color if len(series) == 1 and color is not None else styles[k % len(styles)]
+        artist = ax.scatter(
+            xx, yy, s=s if s is not None else STYLE["scatter_size"],
+            alpha=alpha if alpha is not None else STYLE["alpha"],
+            marker=markers[k % len(markers)] if color_by_density and len(series) > 1 else "o",
+            edgecolors="none", rasterized=True, label=name,
+            picker=5 if click else None, **options,
+        )
         if first_artist is None:
             first_artist = artist
         pickable.append((artist, ids))
+
+    if color_by_density and counts is not None and first_artist is not None:
+        fig.colorbar(first_artist, ax=ax, label=_density_colorbar_label(edges))
+
     _axes(ax, xlabel=xlabel, ylabel=ylabel, title=title,
-          xscale="log" if logx is True else logx or "linear",
-          yscale="log" if logy is True else logy or "linear",
+          xscale=xscale, yscale=yscale,
           xlim=xlim, ylim=ylim, grid=grid, legend=len(series) > 1 or show_rest is not None)
     fig.tight_layout()
-    result = PlotResult(fig, ax, artist=first_artist)
+    result = PlotResult(fig, ax, counts=counts, edges=edges, artist=first_artist)
     if click and df is not None:
         attach_click_labels(result, pickable, df, click_fields, click_formatter)
     return result

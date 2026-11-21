@@ -399,7 +399,7 @@ Istogramma 2D di espressioni dopo tutti i tagli.
 Profilo della media o della mediana di y al variare di x.
 
 ```python
-.scatter(self, x: 'str', y: 'str', *, cut='', groups: 'dict[str, str] | None' = None, show_rest=False, click=True, click_fields=None, click_formatter=None, xlabel=None, ylabel=None, title=None, logx=False, logy=False, xlim=None, ylim=None, color=None, s=None, alpha=None, grid=None, ax=None, figsize=None)
+.scatter(self, x: 'str', y: 'str', *, cut='', groups: 'dict[str, str] | None' = None, show_rest=False, click=True, click_fields=None, click_formatter=None, xlabel=None, ylabel=None, title=None, logx=False, logy=False, xlim=None, ylim=None, color=None, s=None, alpha=None, grid=None, ax=None, figsize=None, color_by_density=False, density_bins=60, density_log=True, cmap=None)
 ```
 
 Scatter di due branch/espressioni con identificazione degli eventi al clic.
@@ -407,6 +407,14 @@ Scatter di due branch/espressioni con identificazione degli eventi al clic.
 ``click_fields`` è una lista di colonne o {colonna: etichetta}.
 ``click_formatter`` può essere una funzione (riga)->testo.
 I campi predefiniti sono timestamp.timestamp e timestamp.timefromstartrun.
+
+``color_by_density`` colora i marker in base al numero di eventi per cella di
+una griglia 2D. ``density_bins`` determina il numero di celle e
+``density_log`` la scala della barra colori; ``cmap`` sceglie la mappa cromatica.
+Il risultato ``PlotResult`` espone ``counts`` ed ``edges`` quando la densità è
+attiva. Gli eventi di gruppi sovrapposti vengono conteggiati una sola volta.
+Il label della colorbar indica la forma della griglia e la dimensione dei bin
+(o il loro fattore di scala quando l'asse è logaritmico).
 
 ```python
 .select(self, condition) -> "'EventView'"

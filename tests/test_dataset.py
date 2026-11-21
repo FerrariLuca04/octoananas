@@ -129,3 +129,88 @@ def test_with_column_preserves_named_cuts():
     derived = ds.with_column("new", "baseline.RMS * 100")
     assert derived.cutflow.labels == ["valid", "only_signal"]
     assert derived.cutflow.n == 2
+
+
+def test_scatter_color_by_density_counts_events_per_cell():
+    ds = oa.EventDataset.from_dataframe(pd.DataFrame({
+        "x": [0.0, 0.0, 0.0, 10.0],
+        "y": [0.0, 0.0, 0.0, 10.0],
+    }))
+    plot = ds.scatter("x", "y", color_by_density=True, density_bins=2, click=False)
+    np.testing.assert_array_equal(np.asarray(plot.artist.get_array()), [3, 3, 3, 1])
+    assert plot.counts.sum() == 4
+    assert plot.counts.max() == 3
+    assert len(plot.fig.axes) == 2  # Scatter e barra della densità.
+    assert plot.fig.axes[1].get_ylabel().startswith("Eventi per bin (2×2)\n")
+    assert "Δx=" in plot.fig.axes[1].get_ylabel()
+    assert "Δy=" in plot.fig.axes[1].get_ylabel()
+    plot.close()
+
+
+def test_scatter_color_by_density_click_and_overlapping_groups():
+    from types import SimpleNamespace
+
+    df = pd.DataFrame({
+        "x": [0.0, 0.1, 0.2, 10.0],
+        "y": [0.0, 0.1, 0.2, 10.0],
+        "timestamp.timestamp": [10, 11, 12, 13],
+        "timestamp.timefromstartrun": [0.0, 1.0, 2.0, 3.0],
+    })
+    ds = oa.EventDataset.from_dataframe(df)
+    plot = ds.scatter("x", "y", color_by_density=True, density_bins=(2, 2),
+                      groups={"tutti": "", "positivi": "x > 0"}, click=True)
+    assert plot.counts.sum() == len(df)  # Niente conteggio doppio degli eventi comuni.
+    assert len(plot._callbacks) == 1
+    pick = plot._callbacks[0][1]
+    annotation = plot._callbacks[0][2]
+    pick(SimpleNamespace(artist=plot.artist, ind=[0],
+                         mouseevent=SimpleNamespace(x=None, y=None)))
+    assert annotation.get_visible()
+    assert "timestamp.timefromstartrun: 0" in annotation.get_text()
+    pick(SimpleNamespace(artist=plot.artist, ind=[0],
+                         mouseevent=SimpleNamespace(x=None, y=None)))
+    assert not annotation.get_visible()
+    plot.close()
+
+
+def test_scatter_color_by_density_respects_log_axes_and_rest():
+    ds = oa.EventDataset.from_dataframe(pd.DataFrame({
+        "x": [1.0, 1.0, 10.0, 100.0, -1.0],
+        "y": [1.0, 1.0, 10.0, 100.0, 1.0],
+        "is_signal": [True, True, True, False, True],
+    }))
+    plot = ds.scatter("x", "y", cut="is_signal", show_rest=True,
+                      logx=True, logy=True, color_by_density=True, density_bins=3)
+    assert plot.ax.get_xscale() == "log"
+    assert plot.ax.get_yscale() == "log"
+    assert plot.counts.sum() == 3  # L'evento non positivo e il resto sono esclusi.
+    assert len(plot.artist.get_offsets()) == 3
+    assert len(plot.fig.axes) == 2
+    label = plot.fig.axes[1].get_ylabel()
+    assert label.startswith("Eventi per bin (3×3)\n")
+    assert "x×" in label and "y×" in label
+    plot.close()
+
+
+def test_scatter_color_by_density_limit_and_parameters():
+    ds = oa.EventDataset.from_dataframe(pd.DataFrame({
+        "x": [0.0, 0.2, 0.4, 4.0, 8.0],
+        "y": [0.0, 0.2, 0.4, 4.0, 8.0],
+    }))
+    plot = ds.scatter("x", "y", color_by_density=True, density_bins=2,
+                      xlim=(-1, 1), ylim=(-1, 1), density_log=False, cmap="plasma")
+    assert plot.counts.sum() == 3  # Solo i punti nel range indicato.
+    assert plot.artist.norm.__class__.__name__ == "Normalize"
+    assert plot.artist.get_cmap().name == "plasma"
+    plot.close()
+
+    with pytest.raises(ValueError, match="density_bins"):
+        ds.scatter("x", "y", color_by_density=True, density_bins=1)
+    with pytest.raises(ValueError, match="color_by_density"):
+        ds.scatter("x", "y", color_by_density=True, color="red")
+
+    empty = oa.EventDataset.from_dataframe(pd.DataFrame({"x": [], "y": []}))
+    plot = empty.scatter("x", "y", color_by_density=True)
+    assert plot.counts is None
+    assert len(plot.fig.axes) == 1
+    plot.close()
