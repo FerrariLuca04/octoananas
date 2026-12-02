@@ -27,8 +27,8 @@ plot.show()  # richiede un backend Matplotlib con finestra grafica
 |---|---|---|
 | `plot.fig` | `matplotlib.figure.Figure` | Intera figura: può avere uno o più assi. |
 | `plot.ax` | `matplotlib.axes.Axes` | Assi principali: permettono di aggiungere linee, titoli e limiti. |
-| `plot.counts` | array, dizionario oppure `None` | Conteggi o valori calcolati quando disponibili. |
-| `plot.edges` | array, coppia di array oppure `None` | Bordi dei bin quando disponibili. |
+| `plot.counts` | array, dizionario oppure `None` | Conteggi o valori calcolati quando disponibili; con uno scatter colorato per densità contiene i conteggi della griglia 2D. |
+| `plot.edges` | array, coppia di array oppure `None` | Bordi dei bin quando disponibili; nello scatter colorato per densità contiene i bordi della griglia nelle unità originali degli assi. |
 | `plot.artist` | oggetto grafico Matplotlib | Linea, scatter o immagine principale, se presente. |
 | `plot.save(path, dpi=200, **kwargs)` | restituisce `Path` | Salva nel formato scelto dall'estensione (`.png`, `.pdf`, `.svg`, ...). Crea la directory se manca. |
 | `plot.show(block=None)` | apre una finestra | Visualizza attraverso il backend grafico Matplotlib corrente. |
@@ -143,7 +143,7 @@ plot = data.scatter(
 plot.show()
 ```
 
-**Firma:** `data.scatter(x, y, *, cut="", groups=None, show_rest=False, click=True, click_fields=None, click_formatter=None, xlabel=None, ylabel=None, title=None, logx=False, logy=False, xlim=None, ylim=None, color=None, s=None, alpha=None, grid=None, ax=None, figsize=None)`.
+**Firma:** `data.scatter(x, y, *, cut="", groups=None, show_rest=False, click=True, click_fields=None, click_formatter=None, xlabel=None, ylabel=None, title=None, logx=False, logy=False, xlim=None, ylim=None, color=None, s=None, alpha=None, grid=None, ax=None, figsize=None, color_by_density=False, density_bins=60, density_log=True, cmap=None)`.
 
 | Parametro | Default | Significato |
 |---|---|---|
@@ -162,6 +162,66 @@ plot.show()
 | `alpha` | `None` | Trasparenza dei punti (`0...1`). |
 | `grid` | `None` | Griglia attiva o disattiva. |
 | `ax`, `figsize` | `None` | Assi preesistenti o dimensioni della nuova figura. |
+| `color_by_density` | `False` | Se `True`, colora ogni punto in base al numero di eventi nella sua cella della griglia 2D, anziché usare un colore uniforme per serie. |
+| `density_bins` | `60` | Numero di celle su ciascun asse per la colorazione; si può specificare anche `(nx, ny)`. Ogni dimensione deve essere un intero >= 2. |
+| `density_log` | `True` | Scala logaritmica della barra colori dei conteggi; `False` usa la scala lineare. Non modifica la scala degli assi x e y. |
+| `cmap` | `None` | Nome di una mappa cromatica Matplotlib, per esempio `"viridis"` o `"plasma"`. `None` usa `STYLE["cmap"]`. Si applica a `color_by_density=True`. |
+
+
+### Colorazione dei punti in base alla densità locale
+
+Per evidenziare le regioni con più eventi senza coprire i punti con un istogramma
+2D, è possibile colorare **i singoli marker** in funzione dei conteggi locali:
+
+```python
+plot = data.scatter(
+    "optimumfilter.amplitude", "baseline.RMS",
+    cut="module.issignal",
+    color_by_density=True,
+    density_bins=(60, 40),
+    density_log=True,
+    cmap="viridis",
+    click=True,
+)
+plot.show()
+```
+
+La funzione costruisce una griglia 2D, conta quanti eventi selezionati ricadono
+in ciascuna cella e assegna a ogni punto il conteggio della propria cella. La
+barra a lato indica **eventi per bin**, non una densità normalizzata per unità
+di superficie né un'interpolazione continua. Il label della colorbar riporta
+anche il numero di bin lungo i due assi (`nx×ny`) e la dimensione dei bin:
+`Δx` e `Δy` per assi lineari, oppure il fattore moltiplicativo fra bordi
+consecutivi per assi logaritmici. Con scala `symlog`, dove le dimensioni fisiche
+variano, il label indica che i bin non sono uniformi.
+
+I punti che ricadono nella stessa cella assumono lo stesso colore. Nessuna
+linea di livello viene disegnata.
+
+La griglia segue le coordinate visualizzate: in assi `logx=True` o `logy=True`
+le celle sono uniformi nella corrispondente coordinata logaritmica. Se imposti
+`xlim` o `ylim`, la griglia è costruita sull'intervallo indicato, escludendo dal
+conteggio gli eventi fuori da quell'intervallo. Aumentare `density_bins` riduce
+la dimensione delle celle e, in generale, il conteggio per cella.
+
+`show_rest=True` continua a visualizzare in grigio gli eventi esclusi, che non
+vengono conteggiati nella densità. Se definisci `groups`, la densità è calcolata
+sull'unione degli eventi mostrati, senza contare due volte le entries comuni;
+i gruppi sono distinti dalla forma del marker, mentre **il colore rappresenta
+sempre il conteggio locale**. Non passare contemporaneamente `color` e
+`color_by_density=True`, perché le due opzioni hanno scopi incompatibili.
+
+Il risultato contiene anche i conteggi e i bordi della griglia:
+
+```python
+print(plot.counts)      # matrice dei conteggi, forma (nx, ny)
+x_edges, y_edges = plot.edges
+```
+
+La funzionalità è disponibile anche con `data.draw()` quando il grafico è uno
+scatter: `data.draw("baseline.RMS:optimumfilter.amplitude", color_by_density=True)`.
+Se `color_by_density=False`, lo scatter conserva il comportamento tradizionale:
+un colore per serie (oppure il colore specificato con `color`).
 
 ### Etichette degli eventi al clic
 

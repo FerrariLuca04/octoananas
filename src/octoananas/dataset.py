@@ -218,7 +218,9 @@ class EventView:
                 show_rest=False, click=True, click_fields=None, click_formatter=None,
                 xlabel=None, ylabel=None, title=None, logx=False, logy=False,
                 xlim=None, ylim=None, color=None, s=None, alpha=None,
-                grid=None, ax=None, figsize=None):
+                grid=None, ax=None, figsize=None,
+                color_by_density=False, density_bins=60, density_log=True,
+                cmap=None):
         """Scatter di due branch/espressioni con identificazione degli eventi al clic.
 
         ``click_fields`` è una lista di colonne o {colonna: etichetta}.
@@ -244,7 +246,9 @@ class EventView:
                                 click_fields=click_fields, click_formatter=click_formatter,
                                 show_rest=rest, xlabel=xlabel or x, ylabel=ylabel or y,
                                 title=title, logx=logx, logy=logy, xlim=xlim, ylim=ylim,
-                                color=color, s=s, alpha=alpha, grid=grid, ax=ax, figsize=figsize)
+                                color=color, cmap=cmap, s=s, alpha=alpha, grid=grid,
+                                ax=ax, figsize=figsize, color_by_density=color_by_density,
+                                density_bins=density_bins, density_log=density_log)
 
     def hist2d(self, x: str, y: str, *, cut="", bins=(100, 100), range=None,
                logx=False, logy=False, logz=True, cmap=None, xlabel=None,
