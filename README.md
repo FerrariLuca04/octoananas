@@ -2,6 +2,8 @@
 
 **Libreria Python per leggere, interrogare, visualizzare e analizzare file ROOT prodotti da Octopus (e file ROOT compatibili).** Non richiede Jupyter né il framework CERN ROOT. I grafici usano Matplotlib; gli esempi sono tutti script `.py`.
 
+📖 **[Read the full documentation](https://ferrariluca04.github.io/octoananas/)**
+
 ## Funzioni principali
 
 - **Esplorazione ROOT:** elenchi di TTree, branch e oggetti TH1/TH2/TGraph, anche in sottocartelle.
